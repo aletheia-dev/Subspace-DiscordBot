@@ -225,7 +225,7 @@ std::string replaceUserIDsToMentions(std::string_view msg)
 
 /// <summary>
 /// Discord message creation callback. This function is called when a Discord user enters a text
-/// in the observed Discord channel
+/// in the observed Discord channel.
 /// </summary>
 /// <param name="evt">Message creation event.</param>
 void messageCreateCallback(const dpp::message_create_t& evt)
@@ -938,7 +938,7 @@ export bool processPrivateDiscordMessage(std::string_view logMsg)
 //////// Reporting ////////
 
 /// <summary>
-/// Create the players table message
+/// Create the players table message.
 /// </summary>
 /// <param name="isForDiscobotChannel">True, if it's a table for the discobot channel, otherwise
 /// for the player-table channel.</param>

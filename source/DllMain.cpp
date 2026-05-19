@@ -76,7 +76,7 @@ extern "C" _declspec(dllexport) void force()
 
 /// <summary>
 /// Process log file observation and task handling until a time-consuming task has been finished.
-/// <returns>True, if the bot is still active, or false, in case the bot shut down die to a 
+/// <returns>True, if the bot is still active, or false, in case the bot shut down due to a 
 /// connection loss.</returns>
 /// </summary>
 extern "C" _declspec(dllexport) uint32_t process()

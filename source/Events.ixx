@@ -33,7 +33,7 @@ export void shutdown(bool isConnectionLost = false)
         sendKey("!{F4}");
     }
 
-    // the to press ESC+q to exit the game, in both modes (just in case)
+    // then press ESC+q to exit the game, in both modes (just in case)
     sendKey("{ESC}");
     sendKey("q");
 
@@ -1240,13 +1240,13 @@ export bool processEvents(std::string_view logMsg)
                 g_logBuffer[0] = logMsg;
             }
 
-            // check if the game client lost connection, in this case shutdown
+            // check if the game client lost connection, in this case shut down
             checkEventConnectionLost(logMsg, isProcessed);
         }
 
         if (g_isRestarted) {
             // a restart has been requested with the !restart command, just shut down the bot and
-            // let the monitor app restart it after a minute
+            // let the monitor app restart it after a waiting period
             shutdown(true);
         }
     }

@@ -15,6 +15,10 @@ Discord Server:
 - in the channel permissions, grant "Create Public Threads" and "Use 
   Application Commands"
 
+DiscordBot:
+- Build the solution and copy the Content of the _out Folder to "C:\Program Files (x86)\Continuum\DiscordBot" or "C:\Program Files (x86)\Continuum\DiscordBot Nexus", respectively.
+- Update Operators.txt and MessageBlacklist.txt. The latter is also modified my DiscordBot and needs maintainance from time to time.
+
 DiscordBot.ini:
 - set 'BotToken' to the bot token from Discord Developer Portal > Reset Token
   BotToken=
@@ -25,7 +29,18 @@ DiscordBot.ini:
   * to 'recording', if the bot shall automatically do record matches
   * to 'nodiscord', if the bot shall not connect to a Discord server
   * to 'continuum', if the bot shall not transfer chat messages to or from the Discord channel
+- set 'DiscordServerType' to 'nexus', if the application is used for a Nexus zone.
 
 Subspace:
 - Open Player profile for discobot
 - discobot Password: <tanzfl.>
+- In View/Options set 'Enter Messages' and 'Leave Messages' to 'chat'
+
+Run:
+- Start 'MonitorBot.exe' in Administrator mode to run DiscordBot with self-recovery.
+- Start 'MonitorBotNexus.exe' in Administrator mode to run DiscordBot with self-recovery for Nexus zones.
+- Start 'DiscordBot.exe' in Administrator mode to run DiscordBot without self-recovery.
+
+Maintainance:
+- Check MessageBlacklist.txt for newly generated blacklist messages. Shorten new messages to a reasonable length and provide them in lowercase.
+- Check Continuum/logs/DiscordBotD.log for errors.
