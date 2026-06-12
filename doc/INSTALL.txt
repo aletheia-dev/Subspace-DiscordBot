@@ -30,6 +30,13 @@ DiscordBot.ini:
   * to 'nodiscord', if the bot shall not connect to a Discord server
   * to 'continuum', if the bot shall not transfer chat messages to or from the Discord channel
 - set 'DiscordServerType' to 'nexus', if the application is used for a Nexus zone.
+- set 'DiscordServerType' to 'clash', if the application is used for a Nexus zone with the
+  ClashEngine matchmaking (the queued players are obtained with ?queue instead of ?lsq). The
+  value 'clash' implies all other 'nexus' behaviors.
+- set 'ClashQueueNames' to the preferred ClashEngine queue per arena in the format
+  [<arena>:]<queue>[,...], e.g. 'ClashQueueNames=4v4, duelarena:duel'. An entry without an
+  arena name is the default for all arenas. The queue name is passed to the ?queue command,
+  since a naked ?queue only lists a summary of all queues.
 
 Subspace:
 - Open Player profile for discobot
