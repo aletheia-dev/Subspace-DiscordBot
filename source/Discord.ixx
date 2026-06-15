@@ -62,7 +62,7 @@ const std::set<char> c_commandPrefixes{ '.', '!', '@', '/' };
 const std::set<std::string> c_unlinkedCommands{ "help", "about", "version" };
 // Duration in seconds to pause between .items info request for reporting player stats
 export CounterDuration c_itemsRequestInterval{ 4 };
-// Duration in seconds to pause between ?lsq info request for queued players on Nexus
+// Duration in seconds to pause between ?lsq/?queue info requests for queued players on Nexus
 export CounterDuration c_lsqRequestInterval{ 4 };
 
 
@@ -127,6 +127,12 @@ export bool g_isFirstItemsFreqParsed{};
 export TimeStamp g_lastLsqRequestTimeStamp;
 // Current counter for parsing the response to ?lsq (list queue) on Nexus
 export uint32_t g_parseLsqCount{};
+// Current counter for the remaining player lines of a ?queue reply (ClashEngine)
+export uint32_t g_parseQueueCount{};
+// True, if the currently parsed ?queue reply belongs to the preferred queue of the arena
+export bool g_isParsingPreferredQueue{};
+// Staging list for player names parsed from a ?queue reply (ClashEngine)
+export std::list<std::string> g_pendingPracQueue;
 // Current players in the practice queue
 export std::list<std::string> g_playerPracQueue;
 
@@ -1302,6 +1308,52 @@ MessageList handleCommandDeleteDiscordMessage(std::string_view user, const Comma
 }
 
 
+//////// ClashEngine message helper ////////
+
+/// <summary>
+/// Check if a message is the empty-queue header of a ?queue reply (ClashEngine),
+/// e.g. "4v4 (competitive): empty." or "duel: empty.". Queue labels do not necessarily
+/// contain a parenthesized mode.
+/// </summary>
+/// <param name="msg">Text message.</param>
+/// <returns>True, if the message is an empty-queue header, otherwise false.</returns>
+export bool isClashQueueEmptyHeader(std::string_view msg)
+{
+    return msg.find(": empty") != -1;
+}
+
+
+/// <summary>
+/// Check if a message is the header of a ?queue reply (ClashEngine),
+/// e.g. "4v4 (competitive): 7 player(s) waiting." or "duel: 1 player(s) waiting.".
+/// </summary>
+/// <param name="msg">Text message.</param>
+/// <returns>True, if the message is a ?queue reply header, otherwise false.</returns>
+export bool isClashQueueHeader(std::string_view msg)
+{
+    return msg.find(" player(s) waiting") != -1 || isClashQueueEmptyHeader(msg);
+}
+
+
+/// <summary>
+/// Check if a message is a trailer line of a ?queue reply (ClashEngine). Besides
+/// "Need <n> more player(s) to start.", a full-enough queue explains its matchmaking state
+/// with "[Only c]onsidering ... for matchmaking (LookAhead=<x>).", optionally followed by
+/// the longest-waiter notice and a "Sufficient players, ..." block reason. A misconfigured
+/// queue name is answered with "Queue '<name>' is not defined for this arena. ...".
+/// </summary>
+/// <param name="msg">Text message.</param>
+/// <returns>True, if the message is a ?queue reply trailer, otherwise false.</returns>
+export bool isClashQueueTrailer(std::string_view msg)
+{
+    return (msg.starts_with("Need ") && msg.find(" to start.") != -1)
+        || msg.find(" for matchmaking (LookAhead=") != -1
+        || msg.starts_with("The longest-waiting player may be passed over")
+        || msg.starts_with("Sufficient players,")
+        || (msg.starts_with("Queue '") && msg.find(" is not defined for this arena") != -1);
+}
+
+
 //////// Event handlers ////////
 
 /// <summary>
@@ -1331,7 +1383,12 @@ export void handleEventChat(ChatMode chatMode, std::string_view player, std::str
         && !msg.starts_with("lsqueue")
         && g_parseLsqCount == 0
         && !player.starts_with(std::format(":{}:", g_dzBotName))
-        && !msg.starts_with("Freq ")) {
+        && !msg.starts_with("Freq ")
+        // exclude the replies to the ?queue and ?items requests on ClashEngine arenas
+        && !(g_isClashEnabled && (g_parseQueueCount > 0
+            || isClashQueueHeader(msg) || isClashQueueTrailer(msg)
+            || msg.starts_with("Team 1:") || msg.starts_with("Team 2:")
+            || msg.starts_with("No active match to show")))) {
         sendMessage(msg, chatMode, player);
     }
 }

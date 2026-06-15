@@ -233,6 +233,17 @@ void checkEventPlayerStatsUpdateNexus(std::string_view logMsg, TimeStamp& timeSt
             g_isFirstItemsFreqParsed = false;
         }
     }
+    else if (g_isReporting && g_isClashEnabled && logMsg.find("  Team 1: ") == 0) {
+        // update repeller and rocket stats of team 1 (ClashEngine ?items reply)
+        g_team100Name = "Team 1";
+        parseItemsInfo(logMsg, g_team100Stats);
+    }
+    else if (g_isReporting && g_isClashEnabled && logMsg.find("  Team 2: ") == 0) {
+        // update repeller and rocket stats of team 2 (ClashEngine ?items reply)
+        g_team200Name = "Team 2";
+        parseItemsInfo(logMsg, g_team200Stats);
+        updatePlayersMessage();
+    }
     else if (g_isReporting) {
         if (logMsg.find(" kb ") != -1) {
             // update kills and deaths of the related players
@@ -273,17 +284,25 @@ void checkEventPlayerStatsUpdateNexus(std::string_view logMsg, TimeStamp& timeSt
 
 
 /// <summary>
-/// Send an ?lsq command if the prac queue is not currently being parsed and a configured time 
+/// Send an ?lsq command (or "?queue <queue>" on ClashEngine arenas, with the preferred queue of
+/// the current arena) if the prac queue is not currently being parsed and a configured time
 /// interval has passed after the last request.
 /// </summary>
 /// <param name="logMsg">Log message.</param>
 /// <param name="timeStamp">Current system time.</param>
 void checkEventRequestPracQueue(std::string_view logMsg, TimeStamp& timeStamp)
 {
-    if (g_isNexusEnabled 
+    if (g_isNexusEnabled
         && !g_arena.empty() && !g_isFetchingPlayerNames && !g_isRecordingEnabled) {
         if (timeStamp - g_lastLsqRequestTimeStamp >= c_lsqRequestInterval) {
-            sendPublic("?lsq");
+            if (g_isClashEnabled) {
+                // a naked ?queue only lists a summary of all queues, so always pass the
+                // preferred queue of the current arena
+                sendPublic(std::format("?queue {}", getClashQueueName(g_arena)));
+            }
+            else {
+                sendPublic("?lsq");
+            }
             g_lastLsqRequestTimeStamp = std::chrono::system_clock::now();
         }
     }
@@ -326,6 +345,77 @@ void checkEventPracQueueUpdate(std::string_view logMsg, TimeStamp& timeStamp, bo
 
 
 /// <summary>
+/// Check for reply to ?queue command to parse the prac queue on a ClashEngine arena. The reply
+/// consists of a header line "<queue> (<mode>): <n> player(s) waiting." (or "<queue> (<mode>):
+/// empty"), followed by one line "<player> (rating <r>, <waiting time>)" per queued player and
+/// an optional trailer "Need <n> more player(s) to start.". Only replies for the preferred
+/// queue of the current arena are committed; replies for other queues (e.g. requested manually
+/// by a player) are consumed and discarded.
+/// </summary>
+/// <param name="logMsg">Log message.</param>
+/// <param name="timeStamp">Current system time.</param>
+/// <param name="isProcessed">True, if processing is finished in this main loop cycle, otherwise
+/// false.</param>
+void checkEventPracQueueUpdateClash(std::string_view logMsg, TimeStamp& timeStamp,
+    bool& isProcessed)
+{
+    std::string msg{ trim(std::string{ logMsg }) };
+
+    if (isClashQueueHeader(msg)) {
+        g_isParsingPreferredQueue = msg.starts_with(getClashQueueName(g_arena));
+
+        if (isClashQueueEmptyHeader(msg)) {
+            // no players queued
+            g_parseQueueCount = 0;
+
+            if (g_isParsingPreferredQueue) {
+                g_playerPracQueue.clear();
+                updatePlayersMessage();
+            }
+        }
+        else {
+            // the player lines follow in the subsequent log messages; the count is the last
+            // token before " player(s) waiting", since the queue label format may vary
+            std::string head{ msg.substr(0, msg.find(" player(s) waiting")) };
+            std::string queuedCnt{ head.substr(head.rfind(' ') + 1) };
+
+            g_parseQueueCount = stoi(queuedCnt);
+            g_pendingPracQueue.clear();
+
+            if (g_parseQueueCount == 0 && g_isParsingPreferredQueue) {
+                // treat a header with 0 waiting players like an empty queue
+                g_playerPracQueue.clear();
+                updatePlayersMessage();
+            }
+        }
+        isProcessed = true;
+    }
+    else if (g_parseQueueCount > 0) {
+        size_t ratingIx{ msg.rfind(" (rating ") };
+
+        if (ratingIx != -1) {
+            g_pendingPracQueue.push_back(trim(msg.substr(0, ratingIx)));
+            g_parseQueueCount--;
+            isProcessed = true;
+        }
+        else {
+            // unexpected line, the reply has been interrupted, keep what has been collected
+            g_parseQueueCount = 0;
+        }
+
+        if (g_parseQueueCount == 0 && g_isParsingPreferredQueue) {
+            g_playerPracQueue = g_pendingPracQueue;
+            updatePlayersMessage();
+        }
+    }
+    else if (isClashQueueTrailer(msg)) {
+        // swallow the "Need <n> more player(s) to start." line
+        isProcessed = true;
+    }
+}
+
+
+/// <summary>
 /// Check for the end of a match to stop reporting.
 /// </summary>
 /// <param name="logMsg">Log message.</param>
@@ -333,7 +423,9 @@ void checkEventEndReporting(std::string_view logMsg)
 {
     // check for the LVP info the end of a match, but not from a .stats command
     if (g_isReporting && (!isPrivateBotMessage(logMsg, g_dzBotName) && (logMsg.find("  LVP:") == 0)
-        || logMsg.find("No game in progress") != -1)) {
+        || logMsg.find("No game in progress") != -1
+        // on ClashEngine arenas, ?items replies this after the end of a match
+        || (g_isClashEnabled && logMsg.find("No active match to show") != -1))) {
         // end of match detected, stop reporting scores
         g_isReporting = false;
         g_team100Stats.clear();
@@ -1207,10 +1299,17 @@ export bool processEvents(std::string_view logMsg)
                 else {
                     checkEventPlayerStatsUpdateNexus(logMsg, timeStamp, isProcessed);
                 }
-                /// Check if it's time to send an ?lsq command to obtain the queued player list
+                /// Check if it's time to send an ?lsq or ?queue command to obtain the queued
+                /// player list
                 checkEventRequestPracQueue(logMsg, timeStamp);
                 /// Check for reply to ?lsq command to parse the prac queue on Nexus
-                checkEventPracQueueUpdate(logMsg, timeStamp, isProcessed);
+                if (!g_isClashEnabled) {
+                    checkEventPracQueueUpdate(logMsg, timeStamp, isProcessed);
+                }
+                /// Check for reply to ?queue command to parse the prac queue on ClashEngine
+                else {
+                    checkEventPracQueueUpdateClash(logMsg, timeStamp, isProcessed);
+                }
                 // check for the end of a match to stop reporting stats
                 checkEventEndReporting(logMsg);
             }

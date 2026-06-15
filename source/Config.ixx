@@ -24,7 +24,7 @@ export typedef std::pair<uint32_t, std::string> OperatorInfo;
 
 // Constants
 //
-export const std::string c_version{ "1.7.8" };  // app version
+export const std::string c_version{ "1.8.0" };  // app version
 export const std::string c_configFileName{ "DiscordBot.INI" };  // bot configuration file name
 export const std::string c_perstDataFileName{ "PersistentData.INI" };  // persistent data filename
 export const size_t c_chatNameLength{ 10 };  // chat name length
@@ -42,7 +42,9 @@ export std::map<std::string, uint64_t> g_userLinks;
 export std::string c_discordBotName;  // generic bot name without a number suffix
 export std::string c_continuumDirPath;    // Continuum installation path
 export std::set<std::string> c_specialFunctions;  // initsc, recording, nodiscord
-export std::set<std::string> c_discordServerType;  // svsproleague, nexus, continuum
+export std::set<std::string> c_discordServerType;  // svsproleague, nexus, continuum, clash
+// Preferred ClashEngine queue per arena, key: arena name ("" = default), value: queue name
+export std::map<std::string, std::string> c_clashQueueNames;
 export std::list<std::string> c_switchArenas;  // arenas to check cyclicly for user activity
 export uint32_t c_altTabCount;  // number of tabs to press when alt-tabing Subspace
 
@@ -76,8 +78,10 @@ export bool g_isRecordingEnabled{};
 export bool g_isReportingEnabled{};
 // True, if message transfer to and from Discord is disabled with discord type "continuum"
 export bool g_isContinuumEnabled{};
-// True, if discord server type is "nexus"
+// True, if discord server type is "nexus" or "clash"
 export bool g_isNexusEnabled{};
+// True, if discord server type is "clash" (Nexus zone with the ClashEngine matchmaking)
+export bool g_isClashEnabled{};
 
 
 //////// File Access ////////
@@ -314,6 +318,26 @@ void readConfigParam(std::string_view section, std::string_view key, RetT& retVa
                 val.second = (uint16_t)stoul(configValue);
                 retValue = (decltype(retValue))val;
             }
+            else if (typeid(retValue) == typeid(std::map<std::string, std::string>)) {
+                // [<key>:]<string>[,[<key>:]<string>...], an entry without ':' gets the key ""
+                std::map<std::string, std::string> valStrMap;
+
+                if (trim(configValue).size()) {
+                    for (std::string& splitConfigValue : split(configValue, ',')) {
+                        std::string entry{ trim(splitConfigValue) };
+                        size_t colonIx{ entry.find(':') };
+
+                        if (colonIx == -1) {
+                            valStrMap[""] = entry;
+                        }
+                        else {
+                            valStrMap[trim(entry.substr(0, colonIx))] =
+                                trim(entry.substr(colonIx + 1));
+                        }
+                    }
+                }
+                retValue = (decltype(retValue))valStrMap;
+            }
             else if (typeid(retValue) == typeid(std::map<std::string, uint64_t>)) {
                 // <string>[:<string>][,<string>[:<string>]...]
                 std::map<std::string, uint64_t> valStrMap;
@@ -522,6 +546,7 @@ export void readConfigFile()
     readConfigParam("General", "ContinuumDirPath", c_continuumDirPath, filePath);
     readConfigParam("General", "SpecialFunctions", c_specialFunctions, filePath, "");
     readConfigParam("General", "DiscordServerType", c_discordServerType, filePath, "svsproleague");
+    readConfigParam("General", "ClashQueueNames", c_clashQueueNames, filePath, "4v4");
     readConfigParam("General", "AltTabCount", c_altTabCount, filePath, "1");
     readConfigParam("General", "SwitchArenas", c_switchArenas, filePath, "");
 
@@ -535,7 +560,27 @@ export void readConfigFile()
     g_isDiscordEnabled = !g_isRecordingEnabled && !c_specialFunctions.contains("nodiscord");
     g_isReportingEnabled = !g_isRecordingEnabled && !c_specialFunctions.contains("noreporting");
     g_isContinuumEnabled = c_discordServerType.contains("continuum");
-    g_isNexusEnabled = c_discordServerType.contains("nexus");
+    g_isClashEnabled = c_discordServerType.contains("clash");
+    // ClashEngine runs on Nexus zones, so 'clash' implies the Nexus behaviors
+    g_isNexusEnabled = c_discordServerType.contains("nexus") || g_isClashEnabled;
+}
+
+
+/// <summary>
+/// Get the name of the preferred ClashEngine queue for an arena. The per-arena mapping is
+/// configured with the parameter ClashQueueNames; an entry without an arena name serves as the
+/// default for all other arenas.
+/// </summary>
+/// <param name="arena">Arena name.</param>
+/// <returns>Queue name to be used with the ?queue command.</returns>
+export std::string getClashQueueName(std::string_view arena)
+{
+    auto queueIt{ c_clashQueueNames.find(std::string{ arena }) };
+
+    if (queueIt == c_clashQueueNames.end()) {
+        queueIt = c_clashQueueNames.find("");
+    }
+    return queueIt != c_clashQueueNames.end() ? queueIt->second : "4v4";
 }
 
 
