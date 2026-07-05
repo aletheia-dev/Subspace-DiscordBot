@@ -75,7 +75,7 @@ void parseItemsInfo(std::string_view logMsg, TeamStats& teamStats)
             teamStats[player].rockets = rockets;
 
             if (teamStats[player].deaths < 3) {
-                // account for players who specced and returned
+                // account for players who spectated and returned
                 teamStats[player].isSpectator = false;
             }
         }
@@ -346,7 +346,7 @@ void checkEventPracQueueUpdate(std::string_view logMsg, TimeStamp& timeStamp, bo
 
 /// <summary>
 /// Check for reply to ?queue command to parse the prac queue on a ClashEngine arena. The reply
-/// consists of a header line "<queue> (<mode>): <n> player(s) waiting." (or "<queue> (<mode>):
+/// consists of a header line "<queue> (<mode>): <n> pilot(s) waiting." (or "<queue> (<mode>):
 /// empty"), followed by one line "<player> (rating <r>, <waiting time>)" per queued player and
 /// an optional trailer "Need <n> more player(s) to start.". Only replies for the preferred
 /// queue of the current arena are committed; replies for other queues (e.g. requested manually
@@ -375,8 +375,8 @@ void checkEventPracQueueUpdateClash(std::string_view logMsg, TimeStamp& timeStam
         }
         else {
             // the player lines follow in the subsequent log messages; the count is the last
-            // token before " player(s) waiting", since the queue label format may vary
-            std::string head{ msg.substr(0, msg.find(" player(s) waiting")) };
+            // token before " pilot(s) waiting", since the queue label format may vary
+            std::string head{ msg.substr(0, msg.find(" pilot(s) waiting")) };
             std::string queuedCnt{ head.substr(head.rfind(' ') + 1) };
 
             g_parseQueueCount = stoi(queuedCnt);
@@ -441,8 +441,15 @@ void checkEventEndReporting(std::string_view logMsg)
 /// Propagate public, team and arena messages to Discord.
 /// </summary>
 /// <param name="logMsg">Log message.</param>
-void handleEventSendToDiscord(std::string_view logMsg)
+/// <param name="isProcessed">True, if processing is finished in this main loop cycle, otherwise
+/// false.</param>
+void handleEventSendToDiscord(std::string_view logMsg, bool& isProcessed)
 {
+    if (isProcessed) {
+        // processing finished for this timeslot, try next time
+        return;
+    }
+
     if (logMsg.length() > 0) {
         ChatMode chatMode{ ChatMode::Arena };
         std::string player{ parsePlayerName(logMsg) };
@@ -950,9 +957,17 @@ void checkEventBotEnteringArena(std::string_view logMsg, bool& isProcessed)
         // processing finished for this timeslot, try next time
         return;
     }
-
+    
     if (logMsg.find(std::format("> Welcome {}", c_discordBotName)) != -1
-        || logMsg.find("Use ?next to play in the next") != -1) {
+        || logMsg.find("Use ?next to play in the next") != -1
+        || logMsg.find("Use ?play to get into the next") != -1) {
+        if (logMsg.find("Use ?next to play in the next") != -1) {
+            g_isClashEnabled = false;
+        }
+        else if (logMsg.find("Use ?play to get into the next") != -1) {
+            g_isClashEnabled = true;
+        }
+
         //if (g_isRecordingEnabled) {
         //    // when reporting, we are not in the Subspace chat window, so hit page-down once to
         //    // show the player list, needed for the following name ticks
@@ -964,6 +979,12 @@ void checkEventBotEnteringArena(std::string_view logMsg, bool& isProcessed)
         sendPublic(std::format("?find {}", c_discordBotName));
         g_isFindIssued = true;
 //        g_lastTickName = "";
+        g_isArenaWelcomeMessage = true;
+        isProcessed = true;
+    }
+    else if (logMsg.find("Use ?queue <id> to see who is waiting") != -1) {
+        // end of welcome message in a clash queue arena
+        g_isArenaWelcomeMessage = false;
         isProcessed = true;
     }
 }
@@ -1108,7 +1129,7 @@ void checkEventTickedNameNexus(std::string_view logMsg, TimeStamp& timeStamp, bo
     std::string searchStr{ std::format("P :{}:", g_dzBotName) };
 
     if (logMsg.find(searchStr) != -1 && logMsg.ends_with(" in arena")) {
-        // it's an %tickname message the bot sent privately to the DZ bot
+        // it's a %tickname message the bot sent privately to the DZ bot
         std::string msg{ logMsg.substr(searchStr.length()) };
         std::string tickName{ msg.substr(0, msg.find(" in arena")) };
 
@@ -1252,8 +1273,6 @@ export bool processEvents(std::string_view logMsg)
     try {
         // flush the arena message buffer
         handleEventTick(timeStamp);
-        // propagate public, team and arena messages to Discord
-        handleEventSendToDiscord(logMsg);
 
         // check if a new arena has been entered to issue a ?find discobot-x command
         checkEventBotEnteringArena(logMsg, isProcessed);
@@ -1342,6 +1361,10 @@ export bool processEvents(std::string_view logMsg)
             // check if the game client lost connection, in this case shut down
             checkEventConnectionLost(logMsg, isProcessed);
         }
+
+        // propagate public, team and arena messages to Discord which have not been processed 
+        // otherwise
+        handleEventSendToDiscord(logMsg, isProcessed);
 
         if (g_isRestarted) {
             // a restart has been requested with the !restart command, just shut down the bot and

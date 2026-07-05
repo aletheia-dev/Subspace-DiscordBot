@@ -1,5 +1,5 @@
 ﻿; ============================================================================
-; DiscordBot v1.0 - by Aletheia
+; DiscordBot v1.8.1 - by Aletheia
 ;
 ; A lean observer for connecting the Subspace chat to Discord.
 ; ============================================================================
@@ -14,7 +14,7 @@ if !ProcessExist("Continuum.exe") {
 ;    ExitApp
 }
 
-;MsgBox "Press Ctrl+r to run and Ctrl+q to quit.", "DiscordBot v1.4.2"
+;MsgBox "Press Ctrl+r to run and Ctrl+q to quit.", "DiscordBot v1.8.1"
 
 WinActivate "Continuum 0.40"
 

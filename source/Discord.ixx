@@ -131,6 +131,8 @@ export uint32_t g_parseLsqCount{};
 export uint32_t g_parseQueueCount{};
 // True, if the currently parsed ?queue reply belongs to the preferred queue of the arena
 export bool g_isParsingPreferredQueue{};
+// True while the welcome message of a clash queue arena is being printed
+export bool g_isArenaWelcomeMessage{};
 // Staging list for player names parsed from a ?queue reply (ClashEngine)
 export std::list<std::string> g_pendingPracQueue;
 // Current players in the practice queue
@@ -276,7 +278,7 @@ void messageCreateCallback(const dpp::message_create_t& evt)
         }
     }
     else if (!g_chatChPlayersMessage.id && evt.msg.content == g_lastUpdatedPlayersMessageChat) {
-        // it's an initial player table posted by the bot in the discibit channel, store the 
+        // it's an initial player table posted by the bot in the discobot channel, store the 
         // message and it's id
         g_chatChPlayersMessage = evt.msg;  // the message object is needed for updating
         g_chatChPlayersMessageId = evt.msg.id;  // used to provide a persistant message Id
@@ -795,6 +797,65 @@ void processArenaMessages(std::string_view msg)
 
 
 /// <summary>
+/// Process the arena message queue for the sending of formatted tables. Arena messages with 
+/// tables are formatted by flushing the queue and inserting extra separator lines. This version
+/// of processArenaMessages applies to clash queue arenas.
+/// </summary>
+/// <param name="msg">Text message.</param>
+void processArenaMessagesClash(std::string_view msg)
+{
+    bool flushMessage{};
+
+    if (!g_isTableStarted) {
+        // output of a final score, take care to show this in a separate message box
+        if (msg.starts_with("+---")) {
+            // upper border of a table, store it for use as a separator
+            g_isTableStarted = true;
+            g_tableSeparator = msg;
+            flushArenaMessages();
+        }
+        else if (msg.starts_with("Match stats: ") || msg.starts_with("LVP: ")) {
+            // flush the message queue at the match stats info Url that follows a stats table
+            flushMessage = true;
+        }
+        else if (msg.find("needed for a 4v4 practice") != std::string::npos) {
+            // a reply to someone's !spam command, mention discord users of the practice group
+            std::string helpRole{ msg.substr(msg.find("?go ") + 4) };
+            std::string roleName{ helpRole.substr(0, helpRole.find(" ")) };
+
+            sendRoleMention(roleName, msg);
+        }
+        else if (msg.starts_with("-1-") || msg.starts_with("-2-") || msg.starts_with("-3-")
+            || msg.starts_with("GO!") || msg.starts_with("Score:")) {
+            // separate the match countdown messages
+            flushMessage = true;
+        }
+    }
+    else {
+        if (msg.starts_with("+===")) {
+            g_arenaMessageBuffer.push_back(g_tableSeparator);
+            flushArenaMessages();
+            g_arenaMessageBuffer.push_back(g_tableSeparator);
+        }
+        else if (msg.starts_with("Match stats: ")) {
+            g_isTableStarted = false;
+            flushArenaMessages();
+        }
+    }
+
+    // queue the current arena message and flush at the end of a stats table for faster output
+    if (!msg.starts_with("+===")) {
+        g_arenaMessageBuffer.push_back(std::string(msg));
+        g_lastArenaMessage = msg;
+    }
+
+    if (flushMessage) {
+        flushArenaMessages();
+    }
+}
+
+
+/// <summary>
 /// Process the arena message queue for SpecialFunctions mode 'continuum', which is dedicated to
 /// the Subspace Continuum Discord server.
 /// </summary>
@@ -856,11 +917,14 @@ export void sendMessage(std::string_view msg, ChatMode chatMode, std::string_vie
         }
 
         if (!filteredMsg.empty()) {
-            if (!g_isContinuumEnabled) {
-                processArenaMessages(filteredMsg);
+            if (g_isContinuumEnabled) {
+                processArenaMessagesSFContinuum(filteredMsg);
+            }
+            else if (g_isClashEnabled) {
+                processArenaMessagesClash(filteredMsg);
             }
             else {
-                processArenaMessagesSFContinuum(filteredMsg);
+                processArenaMessages(filteredMsg);
             }
         }
     }
@@ -1325,15 +1389,14 @@ export bool isClashQueueEmptyHeader(std::string_view msg)
 
 /// <summary>
 /// Check if a message is the header of a ?queue reply (ClashEngine),
-/// e.g. "4v4 (competitive): 7 player(s) waiting." or "duel: 1 player(s) waiting.".
+/// e.g. "4v4 (competitive): 7 pilot(s) waiting." or "duel: 1 pilot(s) waiting.".
 /// </summary>
 /// <param name="msg">Text message.</param>
 /// <returns>True, if the message is a ?queue reply header, otherwise false.</returns>
 export bool isClashQueueHeader(std::string_view msg)
 {
-    return msg.find(" player(s) waiting") != -1 || isClashQueueEmptyHeader(msg);
+    return msg.find(" pilot(s) waiting") != -1 || isClashQueueEmptyHeader(msg);
 }
-
 
 /// <summary>
 /// Check if a message is a trailer line of a ?queue reply (ClashEngine). Besides
@@ -1375,20 +1438,21 @@ export void handleEventTick(TimeStamp& timeStamp)
 /// </summary>
 export void handleEventChat(ChatMode chatMode, std::string_view player, std::string_view msg)
 {
-    // We do not want the bot's messages to be transfered to Discord, as this would cause a 
+    // We do not want the bot's messages to be transferred to discord, as this would cause a 
     // reposting of user messages entered in a Discord channel. Also exclude public messages 
     // from the Chaos-Bot.
     if (!player.starts_with(c_discordBotName) && !player.starts_with(g_chaosBotName)
-        // for Nexus there is not Bot we message to, but always the server itself
+        // in Nexus we send no messages to a bot, but always to the server
         && !msg.starts_with("lsqueue")
         && g_parseLsqCount == 0
         && !player.starts_with(std::format(":{}:", g_dzBotName))
         && !msg.starts_with("Freq ")
         // exclude the replies to the ?queue and ?items requests on ClashEngine arenas
         && !(g_isClashEnabled && (g_parseQueueCount > 0
-            || isClashQueueHeader(msg) || isClashQueueTrailer(msg)
+            || isClashQueueHeader(msg) || isClashQueueTrailer(msg) 
             || msg.starts_with("Team 1:") || msg.starts_with("Team 2:")
-            || msg.starts_with("No active match to show")))) {
+            || msg.starts_with("No active match to show")
+            || g_isArenaWelcomeMessage))) {
         sendMessage(msg, chatMode, player);
     }
 }
@@ -1410,7 +1474,7 @@ export void setupDiscord()
     readConfigParams(c_configFileName);
     readMessageBlacklist();
 
-    // setup  command handling for discord commands
+    // setup command handling for discord commands
     // level 0 (player):
     registerCommandHandler("pm", &handleCommandPmSubspace2Discord, {
         OperatorLevel::Player, CommandScope::Local,

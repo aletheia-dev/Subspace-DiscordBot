@@ -24,7 +24,7 @@ export typedef std::pair<uint32_t, std::string> OperatorInfo;
 
 // Constants
 //
-export const std::string c_version{ "1.8.0" };  // app version
+export const std::string c_version{ "1.8.1" };  // app version
 export const std::string c_configFileName{ "DiscordBot.INI" };  // bot configuration file name
 export const std::string c_perstDataFileName{ "PersistentData.INI" };  // persistent data filename
 export const size_t c_chatNameLength{ 10 };  // chat name length
