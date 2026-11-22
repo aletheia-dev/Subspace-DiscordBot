@@ -24,7 +24,7 @@ export typedef std::pair<uint32_t, std::string> OperatorInfo;
 
 // Constants
 //
-export const std::string c_version{ "1.8.1" };  // app version
+export const std::string c_version{ "1.8.3" };  // app version
 export const std::string c_configFileName{ "DiscordBot.INI" };  // bot configuration file name
 export const std::string c_perstDataFileName{ "PersistentData.INI" };  // persistent data filename
 export const size_t c_chatNameLength{ 10 };  // chat name length
@@ -78,6 +78,8 @@ export bool g_isRecordingEnabled{};
 export bool g_isReportingEnabled{};
 // True, if message transfer to and from Discord is disabled with discord type "continuum"
 export bool g_isContinuumEnabled{};
+// True, if discord server type is "reloaded", implicitely sets g_isNexusEnabled to true
+export bool g_isReloadedEnabled{};
 // True, if discord server type is "nexus" or "clash"
 export bool g_isNexusEnabled{};
 // True, if discord server type is "clash" (Nexus zone with the ClashEngine matchmaking)
@@ -561,8 +563,10 @@ export void readConfigFile()
     g_isReportingEnabled = !g_isRecordingEnabled && !c_specialFunctions.contains("noreporting");
     g_isContinuumEnabled = c_discordServerType.contains("continuum");
     g_isClashEnabled = c_discordServerType.contains("clash");
+    g_isReloadedEnabled = c_discordServerType.contains("reloaded");
     // ClashEngine runs on Nexus zones, so 'clash' implies the Nexus behaviors
-    g_isNexusEnabled = c_discordServerType.contains("nexus") || g_isClashEnabled;
+    g_isNexusEnabled = c_discordServerType.contains("nexus") || g_isClashEnabled 
+        || g_isReloadedEnabled;
 }
 
 

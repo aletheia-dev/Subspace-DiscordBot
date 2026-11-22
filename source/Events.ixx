@@ -156,6 +156,11 @@ void checkEventRequestResults(std::string_view logMsg, TimeStamp& timeStamp)
 /// false.</param>
 void checkEventPlayerStatsUpdate(std::string_view logMsg, TimeStamp& timeStamp, bool& isProcessed)
 {
+    if (isProcessed) {
+        // processing finished for this timeslot, try next time
+        return;
+    }
+
     std::string x;
 
     if (g_isReporting && isPrivateBotMessage(logMsg, g_dzBotName)) {
@@ -218,6 +223,11 @@ void checkEventPlayerStatsUpdate(std::string_view logMsg, TimeStamp& timeStamp, 
 /// false.</param>
 void checkEventPlayerStatsUpdateNexus(std::string_view logMsg, TimeStamp& timeStamp, bool& isProcessed)
 {
+    if (isProcessed) {
+        // processing finished for this timeslot, try next time
+        return;
+    }
+
     std::string x;
 
     if (g_isReporting && logMsg.find("Freq ") != -1) {
@@ -225,24 +235,46 @@ void checkEventPlayerStatsUpdateNexus(std::string_view logMsg, TimeStamp& timeSt
             // update repeller and rocket stats of team 100
             parseItemsInfo(logMsg, g_team100Stats);
             g_isFirstItemsFreqParsed = true;
+            isProcessed = true;
         }
         else if (g_isFirstItemsFreqParsed && logMsg.find("  Freq ") == 0) {
             // update repeller and rocket stats of team 200
             parseItemsInfo(logMsg, g_team200Stats);
 //            updatePlayersMessage();
             g_isFirstItemsFreqParsed = false;
+            isProcessed = true;
         }
     }
     else if (g_isReporting && g_isClashEnabled && logMsg.find("  Team 1: ") == 0) {
         // update repeller and rocket stats of team 1 (ClashEngine ?items reply)
         g_team100Name = "Team 1";
         parseItemsInfo(logMsg, g_team100Stats);
+        isProcessed = true;
     }
     else if (g_isReporting && g_isClashEnabled && logMsg.find("  Team 2: ") == 0) {
         // update repeller and rocket stats of team 2 (ClashEngine ?items reply)
         g_team200Name = "Team 2";
         parseItemsInfo(logMsg, g_team200Stats);
         updatePlayersMessage();
+        isProcessed = true;
+    }
+    else if (g_isReporting && g_isReloadedEnabled && logMsg.find("  Team A: ") == 0) {
+        // update repeller and rocket stats of team 1 (ClashEngine ?items reply)
+        g_team100Name = "Team A";
+        parseItemsInfo(logMsg, g_team100Stats);
+        isProcessed = true;
+    }
+    else if (g_isReporting && g_isReloadedEnabled && logMsg.find("  Team B: ") == 0) {
+        // update repeller and rocket stats of team 2 (ClashEngine ?items reply)
+        g_team200Name = "Team B";
+        parseItemsInfo(logMsg, g_team200Stats);
+        updatePlayersMessage();
+        isProcessed = true;
+    }
+    else if (logMsg.find("  ") == 0 && logMsg.find(" 0/0") == logMsg.length() - 4)
+    {
+        // it's a reply to a ?find request for a duel, just ignore it
+        isProcessed = true;
     }
     else if (g_isReporting) {
         if (logMsg.find(" kb ") != -1) {
@@ -258,6 +290,7 @@ void checkEventPlayerStatsUpdateNexus(std::string_view logMsg, TimeStamp& timeSt
             updatePlayerScore(killedName, true);
             updatePlayerScore(killerName, false);
             updatePlayersMessage();
+            isProcessed = true;
         }
         else if (logMsg.find("has Lagged out") != -1) {
             std::string laggedName{ logMsg.substr(2, logMsg.find(" has Lagged") - 2) };
@@ -268,6 +301,7 @@ void checkEventPlayerStatsUpdateNexus(std::string_view logMsg, TimeStamp& timeSt
             else if (g_team200Stats.contains(laggedName)) {
                 g_team200Stats[laggedName].isLaggedOut = true;
             }
+            isProcessed = true;
         }
         else if (logMsg.find("returns to the game") != -1) {
             std::string returnedName{ logMsg.substr(2, logMsg.find(" returns to") - 2) };
@@ -278,6 +312,7 @@ void checkEventPlayerStatsUpdateNexus(std::string_view logMsg, TimeStamp& timeSt
             else if (g_team200Stats.contains(returnedName)) {
                 g_team200Stats[returnedName].isLaggedOut = false;
             }
+            isProcessed = true;
         }
     }
 }
@@ -292,7 +327,7 @@ void checkEventPlayerStatsUpdateNexus(std::string_view logMsg, TimeStamp& timeSt
 /// <param name="timeStamp">Current system time.</param>
 void checkEventRequestPracQueue(std::string_view logMsg, TimeStamp& timeStamp)
 {
-    if (g_isNexusEnabled
+    if (g_isNexusEnabled && !g_isReloadedEnabled
         && !g_arena.empty() && !g_isFetchingPlayerNames && !g_isRecordingEnabled) {
         if (timeStamp - g_lastLsqRequestTimeStamp >= c_lsqRequestInterval) {
             if (g_isClashEnabled) {
@@ -318,6 +353,11 @@ void checkEventRequestPracQueue(std::string_view logMsg, TimeStamp& timeStamp)
 /// false.</param>
 void checkEventPracQueueUpdate(std::string_view logMsg, TimeStamp& timeStamp, bool& isProcessed)
 {
+    if (isProcessed) {
+        // processing finished for this timeslot, try next time
+        return;
+    }
+
     if (logMsg.find("  lsqueue: ") == 0) {
         if (logMsg.find("No players queued") == -1) {
             // there actually are queued players
@@ -359,6 +399,11 @@ void checkEventPracQueueUpdate(std::string_view logMsg, TimeStamp& timeStamp, bo
 void checkEventPracQueueUpdateClash(std::string_view logMsg, TimeStamp& timeStamp,
     bool& isProcessed)
 {
+    if (isProcessed) {
+        // processing finished for this timeslot, try next time
+        return;
+    }
+
     std::string msg{ trim(std::string{ logMsg }) };
 
     if (isClashQueueHeader(msg)) {
@@ -419,11 +464,20 @@ void checkEventPracQueueUpdateClash(std::string_view logMsg, TimeStamp& timeStam
 /// Check for the end of a match to stop reporting.
 /// </summary>
 /// <param name="logMsg">Log message.</param>
-void checkEventEndReporting(std::string_view logMsg)
+/// <param name="isProcessed">True, if processing is finished in this main loop cycle, otherwise
+/// false.</param>
+void checkEventEndReporting(std::string_view logMsg, bool& isProcessed)
 {
+    if (isProcessed) {
+        // processing finished for this timeslot, try next time
+        return;
+    }
+
     // check for the LVP info the end of a match, but not from a .stats command
-    if (g_isReporting && (!isPrivateBotMessage(logMsg, g_dzBotName) && (logMsg.find("  LVP:") == 0)
-        || logMsg.find("No game in progress") != -1
+    if (g_isReporting && (!isPrivateBotMessage(logMsg, g_dzBotName) 
+        && (logMsg.find("  LVP:") == 0 
+            || (g_isReloadedEnabled && logMsg.find("Final score:") != -1))
+            || logMsg.find("No game in progress") != -1
         // on ClashEngine arenas, ?items replies this after the end of a match
         || (g_isClashEnabled && logMsg.find("No active match to show") != -1))) {
         // end of match detected, stop reporting scores
@@ -1330,7 +1384,7 @@ export bool processEvents(std::string_view logMsg)
                     checkEventPracQueueUpdateClash(logMsg, timeStamp, isProcessed);
                 }
                 // check for the end of a match to stop reporting stats
-                checkEventEndReporting(logMsg);
+                checkEventEndReporting(logMsg, isProcessed);
             }
 
             if (g_isRecordingEnabled) {

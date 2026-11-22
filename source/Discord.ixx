@@ -856,6 +856,76 @@ void processArenaMessagesClash(std::string_view msg)
 
 
 /// <summary>
+/// Process the arena message queue for the sending of formatted tables. Arena messages with 
+/// tables are formatted by flushing the queue and inserting extra separator lines. This version
+/// of processArenaMessages applies to Subspace Reloaded arenas.
+/// </summary>
+/// <param name="msg">Text message.</param>
+void processArenaMessagesReloaded(std::string_view msg)
+{
+    bool flushMessage{};
+/*
+    if (!g_isTableStarted) {
+        // output of a final score, take care to show this in a separate message box
+        if (msg.starts_with("+-----------------------.")) {
+            // upper border of a table, store it for use as a separator
+            g_isTableStarted = true;
+            g_tableSeparator = "+-------------------------+-----------------------------------+--------------------+---------+-----------+-----------+";
+            flushArenaMessages();
+        }
+        else if (msg.starts_with("Match stats: ") || msg.starts_with("LVP: ")) {
+            // flush the message queue at the match stats info Url that follows a stats table
+            flushMessage = true;
+        }
+        else if (msg.find("needed for a 4v4 practice") != std::string::npos) {
+            // a reply to someone's !spam command, mention discord users of the practice group
+            std::string helpRole{ msg.substr(msg.find("?go ") + 4) };
+            std::string roleName{ helpRole.substr(0, helpRole.find(" ")) };
+
+            sendRoleMention(roleName, msg);
+        }
+        else if (msg.starts_with("-1-") || msg.starts_with("-2-") || msg.starts_with("-3-")
+            || msg.starts_with("GO!") || msg.starts_with("Score:")) {
+            // separate the match countdown messages
+            flushMessage = true;
+        }
+    }
+    else {
+        if (msg.starts_with("+===")) {
+            g_arenaMessageBuffer.push_back(g_tableSeparator);
+            flushArenaMessages();
+            g_arenaMessageBuffer.push_back(g_tableSeparator);
+        }
+        else if (msg.starts_with("+---------------------- - '")) {
+            g_isTableStarted = false;
+            flushMessage = true;
+        }
+    }
+
+    // queue the current arena message and flush at the end of a stats table for faster output
+    if (!msg.starts_with("+===")) {
+        g_arenaMessageBuffer.push_back(std::string(msg));
+        g_lastArenaMessage = msg;
+    }
+
+    if (flushMessage) {
+        flushArenaMessages();
+    }
+
+    if (msg.starts_with("Final score: ") || msg.starts_with("+-----------------------'")) {
+        flushMessage = true;
+    }
+*/
+    g_arenaMessageBuffer.push_back(std::string(msg));
+    g_lastArenaMessage = msg;
+
+    if (flushMessage) {
+        flushArenaMessages();
+    }
+}
+
+
+/// <summary>
 /// Process the arena message queue for SpecialFunctions mode 'continuum', which is dedicated to
 /// the Subspace Continuum Discord server.
 /// </summary>
@@ -919,6 +989,9 @@ export void sendMessage(std::string_view msg, ChatMode chatMode, std::string_vie
         if (!filteredMsg.empty()) {
             if (g_isContinuumEnabled) {
                 processArenaMessagesSFContinuum(filteredMsg);
+            }
+            else if (g_isReloadedEnabled) {
+                processArenaMessagesReloaded(filteredMsg);
             }
             else if (g_isClashEnabled) {
                 processArenaMessagesClash(filteredMsg);
@@ -1440,7 +1513,7 @@ export void handleEventChat(ChatMode chatMode, std::string_view player, std::str
 {
     // We do not want the bot's messages to be transferred to discord, as this would cause a 
     // reposting of user messages entered in a Discord channel. Also exclude public messages 
-    // from the Chaos-Bot.
+    // from the Chaos-Bot and private messages to the discord bot.
     if (!player.starts_with(c_discordBotName) && !player.starts_with(g_chaosBotName)
         // in Nexus we send no messages to a bot, but always to the server
         && !msg.starts_with("lsqueue")
@@ -1451,8 +1524,15 @@ export void handleEventChat(ChatMode chatMode, std::string_view player, std::str
         && !(g_isClashEnabled && (g_parseQueueCount > 0
             || isClashQueueHeader(msg) || isClashQueueTrailer(msg) 
             || msg.starts_with("Team 1:") || msg.starts_with("Team 2:")
+            || msg.starts_with("Team A:") || msg.starts_with("Team B:")
+            || msg.starts_with("No such command")
             || msg.starts_with("No active match to show")
-            || g_isArenaWelcomeMessage))) {
+            || g_isArenaWelcomeMessage))
+        // exclude the replies to the ?queue and ?items requests on Reloaded arenas
+        && !(g_isReloadedEnabled &&
+            (msg.starts_with("Team A:") || msg.starts_with("Team B:")
+            || msg.starts_with("You're not in a match")
+            || msg.starts_with("No such command")))) {
         sendMessage(msg, chatMode, player);
     }
 }

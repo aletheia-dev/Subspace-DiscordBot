@@ -430,7 +430,7 @@ export void switchArena(bool isCyclincArena = false)
         return;
     }
 
-    if (g_isContinuumEnabled) {
+    if (g_isContinuumEnabled || g_isReloadedEnabled) {
         // only issue a find command to obtain the current arena name
         sendPublic(std::format("?find {}", c_discordBotName));
         g_isFindIssued = true;
